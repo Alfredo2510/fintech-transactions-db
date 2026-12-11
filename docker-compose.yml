@@ -1,0 +1,47 @@
+# Local stack: one Postgres for the main database and the benchmark, three Postgres shards,
+# and MongoDB for activity events.
+#   docker compose up -d
+#   cp .env.example .env    (points SHARD_URLS at the three shard containers)
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fintech
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "work_mem=16MB", "-c", "max_connections=200"]
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+
+  shard0: &shard
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fintech_shard_0
+    ports: ["5441:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+  shard1:
+    <<: *shard
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fintech_shard_1
+    ports: ["5442:5432"]
+  shard2:
+    <<: *shard
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fintech_shard_2
+    ports: ["5443:5432"]
+
+  mongo:
+    image: mongo:8
+    ports: ["27017:27017"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 })"]
+      interval: 5s
+      retries: 10

@@ -1,0 +1,44 @@
+{
+  "name": "fintech-transactions-db",
+  "version": "1.0.0",
+  "description": "PostgreSQL partitioning, indexing and query tuning with a reproducible benchmark, application-level sharding with consistent hashing, and MongoDB for activity data (Node.js + TypeScript).",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:seed": "tsx scripts/seed.ts",
+    "bench": "tsx scripts/bench.ts",
+    "shard:demo": "tsx scripts/shard-demo.ts",
+    "shard:rebalance": "tsx scripts/rebalance.ts",
+    "mongo:demo": "tsx scripts/mongo-demo.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "postgresql",
+    "mongodb",
+    "sharding",
+    "consistent-hashing",
+    "indexing",
+    "query-tuning",
+    "partitioning",
+    "fintech",
+    "typescript"
+  ],
+  "dependencies": {
+    "mongodb": "^7.10.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
