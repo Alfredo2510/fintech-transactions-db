@@ -1,0 +1,384 @@
+{
+  "meta": {
+    "rows": 1000000,
+    "wallets": 10000,
+    "runs": 5,
+    "tableSize": "149 MB",
+    "partitions": 17,
+    "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "machine": "2 vCPU, 8 GB RAM, linux (shared cloud VM; compare ratios, not absolute times)",
+    "date": "2026-12-11"
+  },
+  "results": [
+    {
+      "id": "statement",
+      "title": "Wallet statement: last 50 movements",
+      "topic": "composite index",
+      "lesson": "Without an index Postgres reads every partition and sorts all rows of the wallet. A composite index on (wallet_id, created_at DESC, id DESC) returns rows already in order, so it stops after 50.",
+      "before": {
+        "executionMs": 34.319,
+        "planningMs": 0.314,
+        "nodeTypes": [
+          "Limit",
+          "Gather Merge",
+          "Sort",
+          "Append",
+          "Seq Scan"
+        ],
+        "indexes": [],
+        "partitionsScanned": 17,
+        "sharedBuffers": 15164,
+        "heapFetches": 0,
+        "label": "no index",
+        "sql": "SELECT id, amount, kind, created_at FROM transactions WHERE wallet_id = $1 ORDER BY created_at DESC, id DESC LIMIT 50"
+      },
+      "after": {
+        "executionMs": 0.129,
+        "planningMs": 0.364,
+        "nodeTypes": [
+          "Limit",
+          "Merge Append",
+          "Index Scan"
+        ],
+        "indexes": [
+          "transactions_2025_12_wallet_id_created_at_id_idx",
+          "transactions_2026_01_wallet_id_created_at_id_idx",
+          "transactions_2026_02_wallet_id_created_at_id_idx",
+          "transactions_2026_03_wallet_id_created_at_id_idx",
+          "transactions_2026_04_wallet_id_created_at_id_idx",
+          "transactions_2026_05_wallet_id_created_at_id_idx",
+          "transactions_2026_06_wallet_id_created_at_id_idx",
+          "transactions_2026_07_wallet_id_created_at_id_idx",
+          "transactions_2026_08_wallet_id_created_at_id_idx",
+          "transactions_2026_09_wallet_id_created_at_id_idx",
+          "transactions_2026_10_wallet_id_created_at_id_idx",
+          "transactions_2026_11_wallet_id_created_at_id_idx",
+          "transactions_2026_12_wallet_id_created_at_id_idx",
+          "transactions_2027_01_wallet_id_created_at_id_idx",
+          "transactions_2027_02_wallet_id_created_at_id_idx",
+          "transactions_2027_03_wallet_id_created_at_id_idx",
+          "transactions_default_wallet_id_created_at_id_idx"
+        ],
+        "partitionsScanned": 17,
+        "sharedBuffers": 108,
+        "heapFetches": 0,
+        "label": "composite index",
+        "sql": "SELECT id, amount, kind, created_at FROM transactions WHERE wallet_id = $1 ORDER BY created_at DESC, id DESC LIMIT 50",
+        "setup": [
+          "CREATE INDEX IF NOT EXISTS lab_wallet_created_idx ON transactions (wallet_id, created_at DESC, id DESC)"
+        ]
+      },
+      "speedup": 266.0387596899225,
+      "indexSize": {
+        "name": "lab_wallet_created_idx",
+        "bytes": 40869888,
+        "pretty": "39 MB"
+      }
+    },
+    {
+      "id": "covering",
+      "title": "Last 30 days of a busy wallet (amount and kind only)",
+      "topic": "covering index",
+      "lesson": "With a plain index, every matching entry still needs a visit to the table (heap) to read amount and kind. INCLUDE (amount, kind, status) stores those columns in the index, giving an Index Only Scan with zero heap fetches.",
+      "before": {
+        "executionMs": 1.712,
+        "planningMs": 0.403,
+        "nodeTypes": [
+          "Append",
+          "Bitmap Heap Scan",
+          "Bitmap Index Scan",
+          "Seq Scan"
+        ],
+        "indexes": [
+          "transactions_2026_11_wallet_id_created_at_id_idx",
+          "transactions_2026_12_wallet_id_created_at_id_idx"
+        ],
+        "partitionsScanned": 6,
+        "sharedBuffers": 1516,
+        "heapFetches": 0,
+        "label": "plain composite index",
+        "sql": "SELECT created_at, amount, kind FROM transactions WHERE wallet_id = $1 AND created_at >= now() - INTERVAL '30 days'"
+      },
+      "after": {
+        "executionMs": 0.722,
+        "planningMs": 0.368,
+        "nodeTypes": [
+          "Append",
+          "Index Only Scan",
+          "Seq Scan"
+        ],
+        "indexes": [
+          "transactions_2026_11_wallet_id_created_at_id_amount_kind_st_idx",
+          "transactions_2026_12_wallet_id_created_at_id_amount_kind_st_idx"
+        ],
+        "partitionsScanned": 6,
+        "sharedBuffers": 42,
+        "heapFetches": 0,
+        "label": "covering index (INCLUDE)",
+        "sql": "SELECT created_at, amount, kind FROM transactions WHERE wallet_id = $1 AND created_at >= now() - INTERVAL '30 days'",
+        "setup": [
+          "DROP INDEX IF EXISTS lab_wallet_created_idx",
+          "CREATE INDEX IF NOT EXISTS lab_wallet_created_covering_idx ON transactions (wallet_id, created_at DESC, id DESC) INCLUDE (amount, kind, status)",
+          "VACUUM (ANALYZE) transactions"
+        ]
+      },
+      "speedup": 2.371191135734072,
+      "indexSize": {
+        "name": "lab_wallet_created_covering_idx",
+        "bytes": 75251712,
+        "pretty": "72 MB"
+      }
+    },
+    {
+      "id": "pending",
+      "title": "Work queue: oldest 100 pending transactions",
+      "topic": "partial index",
+      "lesson": "Only ~0.5% of rows are pending. A full index on (status, created_at) would also store the 99.5% that never get queried here. A partial index WHERE status = 'pending' answers the query and is a fraction of the size.",
+      "before": {
+        "executionMs": 32.581,
+        "planningMs": 0.282,
+        "nodeTypes": [
+          "Limit",
+          "Gather Merge",
+          "Sort",
+          "Append",
+          "Seq Scan"
+        ],
+        "indexes": [],
+        "partitionsScanned": 17,
+        "sharedBuffers": 15150,
+        "heapFetches": 0,
+        "label": "no index",
+        "sql": "SELECT id, wallet_id, amount FROM transactions WHERE status = 'pending' ORDER BY created_at LIMIT 100"
+      },
+      "after": {
+        "executionMs": 0.139,
+        "planningMs": 0.318,
+        "nodeTypes": [
+          "Limit",
+          "Merge Append",
+          "Index Scan"
+        ],
+        "indexes": [
+          "transactions_2025_12_created_at_idx",
+          "transactions_2026_01_created_at_idx",
+          "transactions_2026_02_created_at_idx",
+          "transactions_2026_03_created_at_idx",
+          "transactions_2026_04_created_at_idx",
+          "transactions_2026_05_created_at_idx",
+          "transactions_2026_06_created_at_idx",
+          "transactions_2026_07_created_at_idx",
+          "transactions_2026_08_created_at_idx",
+          "transactions_2026_09_created_at_idx",
+          "transactions_2026_10_created_at_idx",
+          "transactions_2026_11_created_at_idx",
+          "transactions_2026_12_created_at_idx",
+          "transactions_2027_01_created_at_idx",
+          "transactions_2027_02_created_at_idx",
+          "transactions_2027_03_created_at_idx",
+          "transactions_default_created_at_idx"
+        ],
+        "partitionsScanned": 17,
+        "sharedBuffers": 140,
+        "heapFetches": 0,
+        "label": "partial index",
+        "sql": "SELECT id, wallet_id, amount FROM transactions WHERE status = 'pending' ORDER BY created_at LIMIT 100",
+        "setup": [
+          "CREATE INDEX IF NOT EXISTS lab_pending_idx ON transactions (created_at) WHERE status = 'pending'"
+        ]
+      },
+      "speedup": 234.3956834532374,
+      "indexSize": {
+        "name": "lab_pending_idx",
+        "bytes": 425984,
+        "pretty": "416 kB"
+      },
+      "comparison": {
+        "label": "full index on (status, created_at)",
+        "bytes": 40796160,
+        "pretty": "39 MB"
+      }
+    },
+    {
+      "id": "monthly-report",
+      "title": "Monthly volume report",
+      "topic": "sargable predicate",
+      "lesson": "Wrapping the column in a function (to_char(created_at, ...)) hides it from the planner: no partition pruning, every month is scanned. Rewriting it as a range on the raw column lets Postgres skip every partition except one.",
+      "before": {
+        "executionMs": 122.509,
+        "planningMs": 0.476,
+        "nodeTypes": [
+          "Aggregate",
+          "Gather",
+          "Append",
+          "Seq Scan"
+        ],
+        "indexes": [],
+        "partitionsScanned": 17,
+        "sharedBuffers": 15076,
+        "heapFetches": 0,
+        "label": "function on column",
+        "sql": "SELECT count(*), sum(amount) FROM transactions WHERE to_char(created_at, 'YYYY-MM') = $1 AND status = 'completed'"
+      },
+      "after": {
+        "executionMs": 11.686,
+        "planningMs": 0.078,
+        "nodeTypes": [
+          "Aggregate",
+          "Seq Scan"
+        ],
+        "indexes": [],
+        "partitionsScanned": 1,
+        "sharedBuffers": 1274,
+        "heapFetches": 0,
+        "label": "range predicate",
+        "sql": "SELECT count(*), sum(amount) FROM transactions\n             WHERE created_at >= $1 AND created_at < $2 AND status = 'completed'",
+        "setup": []
+      },
+      "speedup": 10.48339893890125
+    },
+    {
+      "id": "counterparty",
+      "title": "Case-insensitive search by counterparty",
+      "topic": "expression index",
+      "lesson": "lower(counterparty) = $1 cannot use a normal index on counterparty. An index on the expression lower(counterparty) can.",
+      "before": {
+        "executionMs": 102.008,
+        "planningMs": 0.353,
+        "nodeTypes": [
+          "Aggregate",
+          "Gather",
+          "Append",
+          "Seq Scan"
+        ],
+        "indexes": [],
+        "partitionsScanned": 17,
+        "sharedBuffers": 15076,
+        "heapFetches": 0,
+        "label": "no usable index",
+        "sql": "SELECT count(*) FROM transactions WHERE lower(counterparty) = $1"
+      },
+      "after": {
+        "executionMs": 0.261,
+        "planningMs": 0.322,
+        "nodeTypes": [
+          "Aggregate",
+          "Append",
+          "Bitmap Heap Scan",
+          "Bitmap Index Scan",
+          "Seq Scan"
+        ],
+        "indexes": [
+          "transactions_2025_12_lower_idx",
+          "transactions_2026_01_lower_idx",
+          "transactions_2026_02_lower_idx",
+          "transactions_2026_03_lower_idx",
+          "transactions_2026_04_lower_idx",
+          "transactions_2026_05_lower_idx",
+          "transactions_2026_06_lower_idx",
+          "transactions_2026_07_lower_idx",
+          "transactions_2026_08_lower_idx",
+          "transactions_2026_09_lower_idx",
+          "transactions_2026_10_lower_idx",
+          "transactions_2026_11_lower_idx",
+          "transactions_2026_12_lower_idx"
+        ],
+        "partitionsScanned": 17,
+        "sharedBuffers": 230,
+        "heapFetches": 0,
+        "label": "expression index",
+        "sql": "SELECT count(*) FROM transactions WHERE lower(counterparty) = $1",
+        "setup": [
+          "CREATE INDEX IF NOT EXISTS lab_counterparty_lower_idx ON transactions (lower(counterparty))",
+          "ANALYZE transactions"
+        ]
+      },
+      "speedup": 390.83524904214556,
+      "indexSize": {
+        "name": "lab_counterparty_lower_idx",
+        "bytes": 9224192,
+        "pretty": "9008 kB"
+      }
+    },
+    {
+      "id": "deep-page",
+      "title": "Deep page of a busy wallet statement",
+      "topic": "keyset pagination",
+      "lesson": "OFFSET N makes Postgres read and throw away N rows on every request, so deep pages get slower and slower. Keyset pagination (WHERE (created_at, id) < last row seen) jumps straight to the right spot in the index.",
+      "before": {
+        "executionMs": 37.429,
+        "planningMs": 0.426,
+        "nodeTypes": [
+          "Limit",
+          "Sort",
+          "Append",
+          "Bitmap Heap Scan",
+          "Bitmap Index Scan",
+          "Seq Scan"
+        ],
+        "indexes": [
+          "transactions_2025_12_wallet_id_created_at_id_idx",
+          "transactions_2026_01_wallet_id_created_at_id_idx",
+          "transactions_2026_02_wallet_id_created_at_id_idx",
+          "transactions_2026_03_wallet_id_created_at_id_idx",
+          "transactions_2026_04_wallet_id_created_at_id_idx",
+          "transactions_2026_05_wallet_id_created_at_id_idx",
+          "transactions_2026_06_wallet_id_created_at_id_idx",
+          "transactions_2026_07_wallet_id_created_at_id_idx",
+          "transactions_2026_08_wallet_id_created_at_id_idx",
+          "transactions_2026_09_wallet_id_created_at_id_idx",
+          "transactions_2026_10_wallet_id_created_at_id_idx",
+          "transactions_2026_11_wallet_id_created_at_id_idx",
+          "transactions_2026_12_wallet_id_created_at_id_idx"
+        ],
+        "partitionsScanned": 17,
+        "sharedBuffers": 14685,
+        "heapFetches": 0,
+        "label": "OFFSET (deep page)",
+        "sql": "SELECT id, amount, created_at FROM transactions WHERE wallet_id = $1 ORDER BY created_at DESC, id DESC OFFSET $2 LIMIT 50"
+      },
+      "after": {
+        "executionMs": 0.094,
+        "planningMs": 0.408,
+        "nodeTypes": [
+          "Limit",
+          "Merge Append",
+          "Index Scan"
+        ],
+        "indexes": [
+          "transactions_2025_12_wallet_id_created_at_id_idx",
+          "transactions_2026_01_wallet_id_created_at_id_idx",
+          "transactions_2026_02_wallet_id_created_at_id_idx",
+          "transactions_2026_03_wallet_id_created_at_id_idx",
+          "transactions_2026_04_wallet_id_created_at_id_idx",
+          "transactions_2026_05_wallet_id_created_at_id_idx",
+          "transactions_2026_06_wallet_id_created_at_id_idx",
+          "transactions_2026_07_wallet_id_created_at_id_idx",
+          "transactions_2026_08_wallet_id_created_at_id_idx",
+          "transactions_2026_09_wallet_id_created_at_id_idx",
+          "transactions_2026_10_wallet_id_created_at_id_idx",
+          "transactions_2026_11_wallet_id_created_at_id_idx",
+          "transactions_2026_12_wallet_id_created_at_id_idx",
+          "transactions_2027_01_wallet_id_created_at_id_idx",
+          "transactions_2027_02_wallet_id_created_at_id_idx",
+          "transactions_2027_03_wallet_id_created_at_id_idx",
+          "transactions_default_wallet_id_created_at_id_idx"
+        ],
+        "partitionsScanned": 17,
+        "sharedBuffers": 99,
+        "heapFetches": 0,
+        "label": "keyset cursor",
+        "sql": "SELECT id, amount, created_at FROM transactions\n             WHERE wallet_id = $1 AND (created_at, id) < ($2::timestamptz, $3::bigint)\n             ORDER BY created_at DESC, id DESC LIMIT 50",
+        "setup": [
+          "CREATE INDEX IF NOT EXISTS lab_wallet_created_idx ON transactions (wallet_id, created_at DESC, id DESC)"
+        ]
+      },
+      "speedup": 398.18085106382983,
+      "indexSize": {
+        "name": "lab_wallet_created_idx",
+        "bytes": 40869888,
+        "pretty": "39 MB"
+      }
+    }
+  ]
+}
